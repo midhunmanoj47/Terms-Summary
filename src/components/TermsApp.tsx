@@ -1,0 +1,526 @@
+import React, { useState } from 'react';
+import { FileText, Upload, Shield, AlertTriangle, CheckCircle, Clock, ArrowRight, ArrowLeft, Download } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Meteors } from './ui/meteors';
+import { analyzeDocument } from '@/services/aiAnalysis';
+import { extractTextFromPDF, validatePDFFile } from '@/utils/pdfExtractor';
+import ProgressIndicator from './ui/ProgressIndicator';
+import RiskIndicator from './ui/RiskIndicator';
+import DocumentStats from './ui/DocumentStats';
+import type { SummaryData, AnalysisProgress } from '@/types/analysis';
+
+interface TermsAppProps {
+  onBackToLanding: () => void;
+}
+
+function TermsApp({ onBackToLanding }: TermsAppProps) {
+  const [activeTab, setActiveTab] = useState('text');
+  const [inputText, setInputText] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [summary, setSummary] = useState<SummaryData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<AnalysisProgress | null>(null);
+  const [isExtractingPDF, setIsExtractingPDF] = useState(false);
+
+  const handleAnalyze = async () => {
+    if (!inputText.trim()) {
+      setError('Please enter some text to analyze');
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    setSummary(null);
+    setProgress(null);
+    
+    try {
+      const analysis = await analyzeDocument(inputText, setProgress);
+      setSummary(analysis);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to analyze document. Please try again.';
+      setError(errorMessage);
+      console.error('Analysis error:', err);
+    } finally {
+      setIsLoading(false);
+      setProgress(null);
+    }
+  };
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validation = validatePDFFile(file);
+    if (!validation.isValid) {
+      setError(validation.error || 'Invalid file');
+      return;
+    }
+
+    setError(null);
+    setIsExtractingPDF(true);
+
+    try {
+      const extractedText = await extractTextFromPDF(file);
+      setInputText(extractedText);
+      setActiveTab('text'); // Switch to text tab to show extracted content
+      setError(null);
+      
+      // Show success message
+      const successMessage = `Successfully extracted ${extractedText.length.toLocaleString()} characters from "${file.name}". You can now analyze the document.`;
+      setError(null);
+      
+      // Optionally show a temporary success message
+      setTimeout(() => {
+        // Clear any temporary messages after switching tabs
+      }, 100);
+      
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to extract text from PDF';
+      setError(errorMessage);
+      console.error('PDF extraction error:', err);
+    } finally {
+      setIsExtractingPDF(false);
+      // Clear the file input
+      event.target.value = '';
+    }
+  };
+
+  const getClarityColor = (score: number) => {
+    if (score >= 80) return 'text-emerald-400';
+    if (score >= 60) return 'text-yellow-400';
+    return 'text-red-400';
+  };
+
+  const getClarityBg = (score: number) => {
+    if (score >= 80) return 'bg-emerald-500/20 border-emerald-500/30';
+    if (score >= 60) return 'bg-yellow-500/20 border-yellow-500/30';
+    return 'bg-red-500/20 border-red-500/30';
+  };
+
+  const handleDownloadSummary = () => {
+    if (!summary) return;
+    
+    // Create a comprehensive text summary
+    const summaryText = `
+TERMS TL;DR - DOCUMENT ANALYSIS REPORT
+=====================================
+
+Document: ${summary.title}
+Type: ${summary.documentType}
+Analysis Date: ${new Date().toLocaleDateString()}
+
+OVERVIEW
+--------
+Clarity Score: ${summary.clarityScore}/100
+Risk Level: ${summary.riskLevel.toUpperCase()}
+Word Count: ${summary.wordCount.toLocaleString()}
+Estimated Read Time: ${summary.estimatedReadTime} minutes
+
+TL;DR - KEY POINTS
+------------------
+${summary.tldrBullets.map((bullet, i) => `${i + 1}. ${bullet}`).join('\n')}
+
+RED FLAGS 🚩
+-----------
+${summary.redFlags.map(flag => `• ${flag}`).join('\n')}
+
+DATA COLLECTION
+---------------
+${summary.dataCollection.map(item => `• ${item}`).join('\n')}
+
+RIGHTS YOU'RE GIVING UP
+-----------------------
+${summary.rightsWaived.map(right => `• ${right}`).join('\n')}
+
+PERMISSIONS GRANTED
+-------------------
+${summary.permissions.map(permission => `• ${permission}`).join('\n')}
+
+PROTECTION MEASURES
+-------------------
+${summary.protection.map(protection => `• ${protection}`).join('\n')}
+
+RISK ASSESSMENT
+---------------
+Risk Level: ${summary.riskAssessment.level.toUpperCase()}
+Risk Score: ${summary.riskAssessment.score}/100
+
+Risk Factors:
+${summary.riskAssessment.factors.map(factor => `• ${factor}`).join('\n')}
+
+Recommendation:
+${summary.riskAssessment.recommendation}
+
+---
+Generated by Terms TL;DR - Understanding legal documents in plain English
+This analysis is for educational purposes. Consult legal professionals for important decisions.
+    `.trim();
+
+    // Create and download the file
+    const blob = new Blob([summaryText], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${summary.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_analysis.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-gray-950 via-blue-950 to-gray-900 text-gray-100 relative overflow-hidden">
+      <Meteors number={20} />
+      
+      {/* Header */}
+      <header className="relative z-10 bg-gray-900/50 backdrop-blur-xl border-b border-gray-700/50">
+        <div className="max-w-6xl mx-auto px-4 py-6">
+          <div className="flex items-center justify-between">
+            <motion.div 
+              className="flex items-center gap-3"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.5 }}
+            >
+              <div className="p-2 bg-gradient-to-r from-blue-500 to-purple-600 rounded-lg">
+                <FileText className="h-6 w-6 text-white" />
+              </div>
+              <div>
+                <h1 className="text-2xl font-bold bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent">
+                  Terms TL;DR
+                </h1>
+                <p className="text-gray-400">Understand what you're agreeing to, in plain English</p>
+              </div>
+            </motion.div>
+            <motion.button
+              onClick={onBackToLanding}
+              className="flex items-center gap-2 px-4 py-2 text-gray-300 hover:text-white hover:bg-gray-800/50 rounded-lg transition-all duration-200 border border-gray-700/50 hover:border-gray-600/50"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to Home
+            </motion.button>
+          </div>
+        </div>
+      </header>
+
+      <main className="relative z-10 max-w-6xl mx-auto px-4 py-8">
+        {!summary && !isLoading ? (
+          <div className="space-y-8">
+            {/* Hero Section */}
+            <motion.div 
+              className="text-center space-y-4"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6 }}
+            >
+              <h2 className="text-4xl font-bold bg-gradient-to-r from-white via-blue-200 to-purple-200 bg-clip-text text-transparent">
+                Stop agreeing to terms you don't understand
+              </h2>
+              <p className="text-lg text-gray-300 max-w-2xl mx-auto">
+                Paste any Terms of Service or Privacy Policy and get a clear, 
+                honest summary of what you're actually agreeing to.
+              </p>
+            </motion.div>
+
+            {/* Input Section */}
+            <motion.div 
+              className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 overflow-hidden"
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, delay: 0.2 }}
+            >
+              <div className="border-b border-gray-700/50">
+                <nav className="flex">
+                  {[
+                    { id: 'text', label: 'Paste Text', icon: FileText },
+                    { id: 'pdf', label: 'Upload PDF', icon: Upload }
+                  ].map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      onClick={() => setActiveTab(id)}
+                      className={`flex items-center gap-2 px-6 py-4 text-sm font-medium transition-all duration-200 ${
+                        activeTab === id
+                          ? 'text-blue-400 border-b-2 border-blue-400 bg-blue-500/10'
+                          : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/30'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+
+              <div className="p-6">
+                {activeTab === 'text' && (
+                  <div className="space-y-4">
+                    <label className="block text-sm font-medium text-gray-300">
+                      Paste your legal document text below:
+                    </label>
+                    <textarea
+                      value={inputText}
+                      onChange={(e) => {
+                        setInputText(e.target.value);
+                        setError(null);
+                      }}
+                      className="w-full h-64 p-4 bg-gray-800/50 border border-gray-600/50 rounded-lg resize-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 text-gray-200 placeholder-gray-500 backdrop-blur-sm"
+                      placeholder="Copy and paste the Terms of Service, Privacy Policy, or any legal document here..."
+                    />
+                  </div>
+                )}
+
+                {activeTab === 'pdf' && (
+                  <div className="space-y-4">
+                    <label className="block text-sm font-medium text-gray-300">
+                      Upload a PDF document:
+                    </label>
+                    <div className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-colors bg-gray-800/20 ${
+                      isExtractingPDF 
+                        ? 'border-blue-400/50 bg-blue-500/10' 
+                        : 'border-gray-600/50 hover:border-blue-400/50'
+                    }`}>
+                      {isExtractingPDF ? (
+                        <div className="space-y-4">
+                          <div className="animate-spin rounded-full h-12 w-12 border-2 border-blue-400 border-t-transparent mx-auto"></div>
+                          <div className="space-y-2">
+                            <p className="text-blue-300 font-medium">Extracting text from PDF...</p>
+                            <p className="text-sm text-gray-400">This may take a moment for large documents</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <Upload className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                          <div className="space-y-2">
+                            <p className="text-gray-300">Click to upload or drag and drop</p>
+                            <p className="text-sm text-gray-500">PDF files up to 10MB</p>
+                            <p className="text-xs text-gray-600">Note: Only text-based PDFs are supported (not scanned images)</p>
+                          </div>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={handleFileUpload}
+                        disabled={isExtractingPDF}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {error && (
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
+                    <p className="text-red-300 text-sm">{error}</p>
+                  </div>
+                )}
+
+                <motion.button
+                  onClick={handleAnalyze}
+                  disabled={isLoading || isExtractingPDF || !inputText.trim()}
+                  className="w-full mt-6 bg-gradient-to-r from-blue-600 to-purple-600 text-white py-4 px-6 rounded-lg font-medium hover:from-blue-700 hover:to-purple-700 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg hover:shadow-xl"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  {isLoading ? (
+                    <>
+                      <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div>
+                      Analyzing document...
+                    </>
+                  ) : isExtractingPDF ? (
+                    <>
+                      <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div>
+                      Extracting PDF text...
+                    </>
+                  ) : (
+                    <>
+                      Analyze Document
+                      <ArrowRight className="h-5 w-5" />
+                    </>
+                  )}
+                </motion.button>
+              </div>
+            </motion.div>
+          </div>
+        ) : isLoading && progress ? (
+          /* Progress Section */
+          <motion.div 
+            className="space-y-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5 }}
+          >
+            <div className="text-center space-y-4">
+              <h2 className="text-3xl font-bold bg-gradient-to-r from-white via-blue-200 to-purple-200 bg-clip-text text-transparent">
+                Analyzing Your Document
+              </h2>
+              <p className="text-gray-300">
+                Our AI is carefully reviewing the document to provide you with clear insights
+              </p>
+            </div>
+            <ProgressIndicator progress={progress} />
+          </motion.div>
+        ) : summary ? (
+          /* Results Section */
+          <motion.div 
+            className="space-y-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5 }}
+          >
+            {/* Document Stats */}
+            <DocumentStats
+              title={summary.title}
+              documentType={summary.documentType}
+              wordCount={summary.wordCount}
+              estimatedReadTime={summary.estimatedReadTime}
+              clarityScore={summary.clarityScore}
+            />
+
+            {/* Risk Assessment */}
+            <RiskIndicator riskAssessment={summary.riskAssessment} />
+
+            {/* TL;DR Summary */}
+            <div className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <Clock className="h-5 w-5 text-blue-400" />
+                <h3 className="text-lg font-semibold text-white">TL;DR - The 5 Things You Need to Know</h3>
+              </div>
+              <ul className="space-y-3">
+                {summary.tldrBullets.map((bullet, index) => (
+                  <li key={index} className="flex items-start gap-3">
+                    <div className="flex-shrink-0 w-6 h-6 bg-blue-500/20 text-blue-400 rounded-full flex items-center justify-center text-sm font-medium border border-blue-500/30">
+                      {index + 1}
+                    </div>
+                    <p className="text-gray-300">{bullet}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Red Flags */}
+            <div className="bg-red-500/10 backdrop-blur-xl rounded-2xl border border-red-500/30 p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <AlertTriangle className="h-5 w-5 text-red-400" />
+                <h3 className="text-lg font-semibold text-red-300">🚩 Red Flags - Concerning Clauses</h3>
+              </div>
+              <ul className="space-y-2">
+                {summary.redFlags.map((flag, index) => (
+                  <li key={index} className="flex items-start gap-2">
+                    <div className="w-2 h-2 bg-red-400 rounded-full mt-2 flex-shrink-0"></div>
+                    <p className="text-red-200">{flag}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Detailed Breakdown */}
+            <div className="grid md:grid-cols-2 gap-6">
+              {/* Data Collection */}
+              <div className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <Shield className="h-5 w-5 text-orange-400" />
+                  <h3 className="text-lg font-semibold text-white">What Data They Collect</h3>
+                </div>
+                <ul className="space-y-2">
+                  {summary.dataCollection.map((item, index) => (
+                    <li key={index} className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 bg-orange-400 rounded-full mt-2 flex-shrink-0"></div>
+                      <p className="text-gray-300 text-sm">{item}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Rights Waived */}
+              <div className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <AlertTriangle className="h-5 w-5 text-red-400" />
+                  <h3 className="text-lg font-semibold text-white">Rights You're Giving Up</h3>
+                </div>
+                <ul className="space-y-2">
+                  {summary.rightsWaived.map((right, index) => (
+                    <li key={index} className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 bg-red-400 rounded-full mt-2 flex-shrink-0"></div>
+                      <p className="text-gray-300 text-sm">{right}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Permissions */}
+              <div className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <CheckCircle className="h-5 w-5 text-blue-400" />
+                  <h3 className="text-lg font-semibold text-white">Permissions You're Granting</h3>
+                </div>
+                <ul className="space-y-2">
+                  {summary.permissions.map((permission, index) => (
+                    <li key={index} className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
+                      <p className="text-gray-300 text-sm">{permission}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Protection */}
+              <div className="bg-gray-900/50 backdrop-blur-xl rounded-2xl border border-gray-700/50 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <Shield className="h-5 w-5 text-emerald-400" />
+                  <h3 className="text-lg font-semibold text-white">How They Protect You</h3>
+                </div>
+                <ul className="space-y-2">
+                  {summary.protection.map((protection, index) => (
+                    <li key={index} className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 bg-emerald-400 rounded-full mt-2 flex-shrink-0"></div>
+                      <p className="text-gray-300 text-sm">{protection}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex gap-4 justify-center pt-6">
+              <motion.button
+                onClick={() => {
+                  setSummary(null);
+                  setInputText('');
+                  setError(null);
+                }}
+                className="px-6 py-3 border border-gray-600/50 text-gray-300 rounded-lg hover:bg-gray-800/50 hover:text-white transition-all duration-200 backdrop-blur-sm"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+              >
+                Analyze Another Document
+              </motion.button>
+              <motion.button 
+                onClick={handleDownloadSummary}
+                className="px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:from-blue-700 hover:to-purple-700 transition-all duration-200 shadow-lg hover:shadow-xl flex items-center gap-2"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+              >
+                <Download className="h-4 w-4" />
+                Download Summary
+              </motion.button>
+            </div>
+          </motion.div>
+        ) : null}
+      </main>
+
+      {/* Footer */}
+      <footer className="relative z-10 bg-gray-900/30 backdrop-blur-xl border-t border-gray-700/50 mt-16">
+        <div className="max-w-6xl mx-auto px-4 py-8">
+          <div className="text-center text-gray-400">
+            <p className="mb-2">Made with ❤️ to help you understand the fine print</p>
+            <p className="text-sm">This tool provides simplified summaries for educational purposes. Always consult legal professionals for important decisions.</p>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default TermsApp;
